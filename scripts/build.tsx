@@ -92,7 +92,11 @@ function articleDescription(article: Article) {
     .join("\n");
 }
 
-async function page(path: string, title: string, description?: string) {
+async function page(
+  path: string,
+  title: string,
+  sharing?: { title: string; siteName: string; description: string },
+) {
   const content = renderToString(
     <StaticRouter
       basename={base.replace(/\/$/, "") || "/"}
@@ -101,10 +105,14 @@ async function page(path: string, title: string, description?: string) {
       <App data={data} />
     </StaticRouter>,
   );
-  const metadata =
-    description === undefined
-      ? ""
-      : `<meta name="description" content="${escape(description)}">\n<meta property="og:title" content="${escape(title)}">\n<meta property="og:description" content="${escape(description)}">\n`;
+  const metadata = sharing
+    ? [
+        `<meta name="description" content="${escape(sharing.description)}">`,
+        `<meta property="og:title" content="${escape(sharing.title)}">`,
+        `<meta property="og:site_name" content="${escape(sharing.siteName)}">`,
+        `<meta property="og:description" content="${escape(sharing.description)}">`,
+      ].join("\n")
+    : "";
   const html = template
     .replace(
       /<title>.*?<\/title>/,
@@ -123,10 +131,11 @@ for (const doc of documents) {
   await page(`laws/${doc.id}/`, doc.title);
   for (const article of allArticles(doc)) {
     const caption = article.caption ? `（${article.caption}）` : "";
+    const title = `${article.name}${caption}`;
     await page(
       articlePagePath(doc.id, article.uuid!),
-      `${doc.title} ${article.name}${caption}`,
-      articleDescription(article),
+      `${doc.title} ${title}`,
+      { title, siteName: doc.title, description: articleDescription(article) },
     );
   }
   await page(`history/${doc.id}/`, `${doc.title}の変更履歴`);

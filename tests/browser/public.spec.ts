@@ -75,7 +75,11 @@ test("条の固定リンクはJavaScriptなしで条文ごとの共有メタデ�
     await expect(page.locator(`#${anchor}`)).toBeInViewport();
     await expect(page.locator('meta[property="og:title"]')).toHaveAttribute(
       "content",
-      `${doc.title} ${article.name}（${article.caption}）`,
+      `${article.name}（${article.caption}）`,
+    );
+    await expect(page.locator('meta[property="og:site_name"]')).toHaveAttribute(
+      "content",
+      doc.title,
     );
     await expect(
       page.locator('meta[property="og:description"]'),
