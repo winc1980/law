@@ -1,7 +1,13 @@
 import { type Page, expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
-import { articles, serialize } from "../../src/domain/model";
+import {
+  type Document,
+  articleAnchor,
+  articles,
+  kanji,
+  serialize,
+} from "../../src/domain/model";
 import { validate } from "../../src/domain/validation";
 
 const base = process.env.LAW_BASE_PATH ?? "/";
@@ -30,6 +36,71 @@ test("公開HTMLはJSなしで直接閲覧でき、編集APIを含まない", as
   ).toHaveAttribute("href", `${base}edit/constitution/`);
   expect(await page.content()).not.toContain("X-Law-Token");
   await context.close();
+});
+
+test("条の固定リンクはJavaScriptなしで条文ごとの共有メタデータを返す", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  const doc: Document = JSON.parse(
+    await readFile(
+      new URL("../../data/constitution.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const purpose = articles(doc).find((a) => a.anchor === "purpose")!;
+  const activities = articles(doc).find((a) => a.anchor === "activities")!;
+  const cases = [
+    [
+      purpose,
+      `${purpose.paragraphs[0].text}\n2　${purpose.paragraphs[1].text}`,
+    ],
+    [
+      activities,
+      [
+        activities.paragraphs[0].text,
+        ...activities.paragraphs[0].items!.map(
+          (item, i) => `${kanji(i + 1)}　${item.text}`,
+        ),
+      ].join("\n"),
+    ],
+  ] as const;
+  for (const [article, description] of cases) {
+    await page.goto(publicURL("laws/constitution/"));
+    const anchor = articleAnchor(article);
+    const articleUrl = publicURL(`laws/constitution/articles/${article.uuid}/`);
+    await page.locator(`#${anchor} .permalink`).first().click();
+    await expect(page).toHaveURL(`${articleUrl}#${anchor}`);
+    await expect(page.locator(`#${anchor}`)).toBeInViewport();
+    await expect(page.locator('meta[property="og:title"]')).toHaveAttribute(
+      "content",
+      `${doc.title} ${article.name}（${article.caption}）`,
+    );
+    await expect(
+      page.locator('meta[property="og:description"]'),
+    ).toHaveAttribute("content", description);
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+      "content",
+      description,
+    );
+  }
+  await context.close();
+});
+
+test("フラグメントなしの共有URLも該当する条を表示する", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(publicURL("laws/constitution/"));
+  const link = await page
+    .locator("#art-member-duties .permalink")
+    .first()
+    .getAttribute("href");
+  const sharedURL = new URL(link!, page.url());
+  sharedURL.hash = "";
+  await page.goto(sharedURL.toString());
+  await expect(page.locator("#art-member-duties")).toBeInViewport();
+  expect(errors).toEqual([]);
 });
 
 test("公開ページのbase path・hydration・Git履歴が動く", async ({ page }) => {

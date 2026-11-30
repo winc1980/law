@@ -24,6 +24,7 @@ export type Mutate = (fn: (document: Document) => void) => void;
 export type DisplayOptions = {
   hidden?: ReadonlySet<string>;
   search?: string;
+  articlePermalink?: (article: Article) => string;
   onReferenceNavigate?: (article: Article) => void;
 };
 const find = <T extends Identified>(
@@ -295,7 +296,9 @@ export function DocumentBody({
                   {renderText(p.text, a)}
                   <a
                     className="permalink"
-                    href={`#${articleAnchor(a)}`}
+                    href={
+                      display?.articlePermalink?.(a) ?? `#${articleAnchor(a)}`
+                    }
                     aria-label={`${a.name}の固定リンク`}
                   >
                     §
