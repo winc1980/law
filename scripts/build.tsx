@@ -5,10 +5,12 @@ import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { StaticRouter } from "react-router";
 
+import { type Article, allArticles, kanji } from "../src/domain/model";
 import { validate } from "../src/domain/validation";
 import { git, history, revisionDocument } from "../src/server/git";
 import { Repository, root } from "../src/server/repository";
 import { App } from "../src/web/App";
+import { articlePagePath } from "../src/web/api";
 import type { Bootstrap } from "../src/web/types";
 
 const output = resolve(Bun.env.LAW_OUTDIR ?? join(root, "dist"));
@@ -79,7 +81,22 @@ const escape = (s: string) =>
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
-async function page(path: string, title: string) {
+function articleDescription(article: Article) {
+  return article.paragraphs
+    .flatMap((paragraph, index) => [
+      index === 0 ? paragraph.text : `${index + 1}　${paragraph.text}`,
+      ...(paragraph.items ?? []).map(
+        (item, i) => `${kanji(i + 1)}　${item.text}`,
+      ),
+    ])
+    .join("\n");
+}
+
+async function page(
+  path: string,
+  title: string,
+  sharing?: { title: string; siteName: string; description: string },
+) {
   const content = renderToString(
     <StaticRouter
       basename={base.replace(/\/$/, "") || "/"}
@@ -88,18 +105,39 @@ async function page(path: string, title: string) {
       <App data={data} />
     </StaticRouter>,
   );
+  const metadata = sharing
+    ? [
+        `<meta name="description" content="${escape(sharing.description)}">`,
+        `<meta property="og:title" content="${escape(sharing.title)}">`,
+        `<meta property="og:site_name" content="${escape(sharing.siteName)}">`,
+        `<meta property="og:description" content="${escape(sharing.description)}">`,
+      ].join("\n")
+    : "";
   const html = template
-    .replace(/<title>.*?<\/title>/, `<title>${escape(title)} | WINC</title>`)
+    .replace(
+      /<title>.*?<\/title>/,
+      () => `<title>${escape(title)} | WINC</title>`,
+    )
     .replace(/<div id="root"><\/div>/, () => `<div id="root">${content}</div>`)
     .replace(
       "</head>",
-      () => `<script>window.__LAW_DATA__=${bootstrap};</script></head>`,
+      () =>
+        `${metadata}<script>window.__LAW_DATA__=${bootstrap};</script></head>`,
     );
   await Bun.write(join(output, path, "index.html"), html);
 }
 await page("", "規則・決定");
 for (const doc of documents) {
   await page(`laws/${doc.id}/`, doc.title);
+  for (const article of allArticles(doc)) {
+    const caption = article.caption ? `（${article.caption}）` : "";
+    const title = `${article.name}${caption}`;
+    await page(
+      articlePagePath(doc.id, article.uuid!),
+      `${doc.title} ${title}`,
+      { title, siteName: doc.title, description: articleDescription(article) },
+    );
+  }
   await page(`history/${doc.id}/`, `${doc.title}の変更履歴`);
   await page(`edit/${doc.id}/`, `${doc.title}を編集する`);
 }

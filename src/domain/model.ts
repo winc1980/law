@@ -25,6 +25,14 @@ export function articles(doc: Document): Article[] {
       ];
 }
 
+export function allArticles(doc: Document): Article[] {
+  if (typeof doc.body === "string") return [];
+  return [
+    ...articles(doc),
+    ...(doc.body.supplementaryProvisions ?? []).flatMap((p) => p.articles),
+  ];
+}
+
 export function nodes(doc: Document): Identified[] {
   const result: Identified[] = [doc];
   if (typeof doc.body === "string") return result;
@@ -32,10 +40,7 @@ export function nodes(doc: Document): Identified[] {
     ...(doc.body.chapters ?? []),
     ...(doc.body.supplementaryProvisions ?? []),
   );
-  for (const a of [
-    ...articles(doc),
-    ...(doc.body.supplementaryProvisions ?? []).flatMap((p) => p.articles),
-  ]) {
+  for (const a of allArticles(doc)) {
     result.push(a);
     for (const p of a.paragraphs) result.push(p, ...(p.items ?? []));
   }

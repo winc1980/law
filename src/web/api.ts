@@ -14,3 +14,7 @@ export function sourcePath(data: Bootstrap, id: string, sha: string) {
     ? `/api/documents/${id}/revision?sha=${sha}`
     : `${data.base}history/${id}/${sha}.json`;
 }
+
+export function articlePagePath(documentId: string, articleId: string) {
+  return `laws/${documentId}/articles/${articleId}/`;
+}

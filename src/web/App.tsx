@@ -5,6 +5,7 @@ import {
   Route,
   Routes,
   useLocation,
+  useNavigate,
   useParams,
   useSearchParams,
 } from "react-router";
@@ -12,13 +13,14 @@ import {
 import { compare } from "../domain/diff";
 import {
   type Document,
+  allArticles,
   articleAnchor,
   articles,
   chapterAnchor,
   kinds,
 } from "../domain/model";
 
-import { api, sourcePath } from "./api";
+import { api, articlePagePath, sourcePath } from "./api";
 import { DiffNavigation, DiffView } from "./components/DiffView";
 import {
   Contents,
@@ -79,6 +81,10 @@ export function App({ data }: { data: Bootstrap }) {
       <Routes>
         <Route path="/" element={<Index />} />
         <Route path="/laws/:id/" element={<DocumentReader />} />
+        <Route
+          path="/laws/:id/articles/:articleId/"
+          element={<DocumentReader />}
+        />
         <Route path="/history/:id/" element={<DocumentReader />} />
         <Route path="/edit/:id/" element={<EditPage />} />
         <Route path="/new/" element={<NewPage />} />
@@ -257,17 +263,22 @@ function BodyContents({ document: doc }: { document: Document }) {
 
 function DocumentReader() {
   const data = useData();
-  const { id = "" } = useParams();
+  const { id = "", articleId } = useParams();
   const current = data.documents.find((d) => d.id === id);
+  const sharedArticle =
+    articleId && current
+      ? allArticles(current).find((article) => article.uuid === articleId)
+      : undefined;
   const { revisions, error: historyError } = useRevisions(id);
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
   // 静的HTMLと初回hydrationを揃え、その後URLで指定された版を読み込む。
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => {
     setHydrated(true);
   }, []);
-  const sha = hydrated ? (params.get("revision") ?? "") : "";
-  const comparing = hydrated && params.get("view") === "compare";
+  const sha = hydrated && !articleId ? (params.get("revision") ?? "") : "";
+  const comparing = hydrated && !articleId && params.get("view") === "compare";
   const [loaded, setLoaded] = useState<{
     sha: string;
     document: Document;
@@ -304,15 +315,17 @@ function DocumentReader() {
     setSearchIndex(0);
   }, [id, sha]);
   useEffect(() => {
-    if (!doc || !window.location.hash) return;
+    if (!doc) return;
     try {
-      document
-        .getElementById(decodeURIComponent(window.location.hash.slice(1)))
-        ?.scrollIntoView({ block: "start" });
+      const target = window.location.hash
+        ? decodeURIComponent(window.location.hash.slice(1))
+        : sharedArticle && articleAnchor(sharedArticle);
+      if (target)
+        document.getElementById(target)?.scrollIntoView({ block: "start" });
     } catch {
       /* 不正なハッシュを無視 */
     }
-  }, [doc]);
+  }, [doc, sharedArticle]);
   const changedIds = useMemo(
     () =>
       new Set(
@@ -323,6 +336,11 @@ function DocumentReader() {
   const display: DisplayOptions = {
     hidden,
     search,
+    articlePermalink:
+      data.mode === "public" && !sha
+        ? (article) =>
+            `${data.base}${articlePagePath(id, article.uuid!)}#${articleAnchor(article)}`
+        : undefined,
     onReferenceNavigate: (article) => {
       setHidden((previous) => {
         const next = new Set(previous);
@@ -341,10 +359,13 @@ function DocumentReader() {
     },
   };
   const updateParams = (nextSha: string, view: boolean) => {
-    setParams({
+    const next = new URLSearchParams({
       ...(nextSha ? { revision: nextSha } : {}),
       ...(view && nextSha ? { view: "compare" } : {}),
     });
+    if (articleId)
+      navigate({ pathname: `/laws/${id}/`, search: next.toString() });
+    else setParams(next);
     setSidebarOpen(false);
   };
   const showComparison = () =>
@@ -359,7 +380,7 @@ function DocumentReader() {
     marks[searchIndex % marks.length].scrollIntoView({ block: "center" });
     setSearchIndex((i) => i + 1);
   };
-  if (!current) return <Missing />;
+  if (!current || (articleId && !sharedArticle)) return <Missing />;
   return (
     <main
       id="main"
